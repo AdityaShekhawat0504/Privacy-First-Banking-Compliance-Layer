@@ -2,7 +2,7 @@
 
 Proof of concept: pseudonymise and tokenise bank transactions, generate a synthetic copy with CTGAN, and train an explainable AML model on synthetic data only.
 
-[![CI](https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer-/actions/workflows/ci.yml/badge.svg)](https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer-/actions/workflows/ci.yml)
+[![CI](https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer/actions/workflows/ci.yml/badge.svg)](https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Why it matters
@@ -63,8 +63,8 @@ Read this honestly: the synthetic data is useful for training (TSTR passes), but
 Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). The first `uv sync` downloads PyTorch (a CTGAN dependency), which is large.
 
 ```bash
-git clone https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer-.git
-cd Privacy-First-Banking-Compliance-Layer-
+git clone https://github.com/AdityaShekhawat0504/Privacy-First-Banking-Compliance-Layer.git
+cd Privacy-First-Banking-Compliance-Layer
 uv sync --all-groups          # or: make install
 
 make lint                     # ruff

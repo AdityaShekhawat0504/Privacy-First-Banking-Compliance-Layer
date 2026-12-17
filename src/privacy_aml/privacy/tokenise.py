@@ -15,9 +15,11 @@ Tokenisation is architecturally distinct from pseudonymisation:
 Schema
 ------
 vault(plaintext_hash PK, token, ciphertext, domain, created_at)
-  plaintext_hash: HMAC(plaintext, VAULT_INDEX_KEY) — enables dedup without
-                  storing plaintext; the index key is separate from the
-                  encryption key so a compromise of one does not expose both.
+  plaintext_hash: HMAC(domain + NUL + plaintext, VAULT_INDEX_KEY) — enables
+                  dedup without storing plaintext. The domain is part of the
+                  key, so the same string under two domains gets two tokens.
+                  The index key is separate from the encryption key so a
+                  compromise of one does not expose both.
   ciphertext:     Fernet(plaintext) — symmetric authenticated encryption.
 
 audit(id, timestamp, operation, domain, token)
@@ -109,10 +111,9 @@ class Vault:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _hash_plaintext(self, plaintext: str) -> str:
-        return hmac.new(
-            self._index_key, plaintext.encode(), hashlib.sha256
-        ).hexdigest()
+    def _hash_plaintext(self, plaintext: str, domain: str) -> str:
+        message = domain.encode() + b"\x00" + plaintext.encode()
+        return hmac.new(self._index_key, message, hashlib.sha256).hexdigest()
 
     def _now(self) -> str:
         return datetime.now(timezone.utc).isoformat()
@@ -127,15 +128,18 @@ class Vault:
     # Public API
     # ------------------------------------------------------------------
 
-    def tokenise(self, plaintext: str | None, domain: str) -> str | None:
+    def tokenise(
+        self, plaintext: str | None, domain: str, *, commit: bool = True
+    ) -> str | None:
         """Return a UUID token for plaintext, inserting into the vault if new.
 
-        Deduplicates via HMAC index: tokenising the same plaintext twice
-        returns the same token with a single vault row.
+        Deduplicates via HMAC index: tokenising the same plaintext twice in the
+        same domain returns the same token with a single vault row.
 
         Args:
             plaintext: Raw PII string (e.g., IBAN), or None / NaN.
             domain: Domain label (e.g., 'iban').
+            commit: Commit immediately. Batch callers pass False and commit once.
 
         Returns:
             32-char UUID hex token, or None if plaintext is None/NaN.
@@ -145,7 +149,7 @@ class Vault:
         ):
             return None
 
-        ph = self._hash_plaintext(plaintext)
+        ph = self._hash_plaintext(plaintext, domain)
         row = self._conn.execute(
             "SELECT token FROM vault WHERE plaintext_hash = ?", (ph,)
         ).fetchone()
@@ -153,7 +157,8 @@ class Vault:
         if row is not None:
             token: str = row[0]
             self._audit("lookup", domain, token)
-            self._conn.commit()
+            if commit:
+                self._conn.commit()
             return token
 
         token = uuid.uuid4().hex
@@ -164,7 +169,8 @@ class Vault:
             (ph, token, ciphertext, domain, self._now()),
         )
         self._audit("insert", domain, token)
-        self._conn.commit()
+        if commit:
+            self._conn.commit()
         return token
 
     def reverse(self, token: str, domain: str) -> str:
@@ -197,16 +203,28 @@ class Vault:
         return self._fernet.decrypt(ciphertext).decode()
 
     def tokenise_series(self, s: pd.Series, domain: str) -> pd.Series:
-        """Vectorised tokenisation.
+        """Tokenise a column in one transaction.
+
+        Each distinct value is looked up (and audited) once, and the vault is
+        committed once at the end, so a failure leaves no partial batch behind.
 
         Args:
             s: Series of plaintext strings (may contain None / NaN).
             domain: Domain label.
 
         Returns:
-            Series of 32-char UUID hex tokens.
+            Series of 32-char UUID hex tokens (None where the input was null).
         """
-        return s.map(lambda v: self.tokenise(v, domain))
+        try:
+            mapping = {
+                value: self.tokenise(value, domain, commit=False)
+                for value in s.dropna().unique()
+            }
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        return s.map(mapping).astype(object).where(s.notna(), None)
 
     def close(self) -> None:
         """Commit and close the SQLite connection."""

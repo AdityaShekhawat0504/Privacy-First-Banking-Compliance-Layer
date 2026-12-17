@@ -177,3 +177,28 @@ def test_pipeline_end_to_end(all_env) -> None:
     ]
     for col in passthrough:
         pd.testing.assert_series_equal(result[col], df[col])
+
+
+def test_vault_same_value_in_two_domains_gets_two_tokens(all_env) -> None:
+    with Vault(db_path=all_env / "tokens.db") as vault:
+        iban_token = vault.tokenise(_TEST_IBAN, domain="iban")
+        account_token = vault.tokenise(_TEST_IBAN, domain="account")
+        assert iban_token != account_token
+        # Each token reverses under its own domain.
+        assert vault.reverse(iban_token, domain="iban") == _TEST_IBAN
+        assert vault.reverse(account_token, domain="account") == _TEST_IBAN
+
+
+def test_vault_tokenise_series_dedups_and_keeps_nulls(all_env) -> None:
+    db_path = all_env / "tokens.db"
+    values = pd.Series([_TEST_IBAN, None, _TEST_IBAN, "DE02120300000000202051"])
+    with Vault(db_path=db_path) as vault:
+        tokens = vault.tokenise_series(values, domain="iban")
+    assert tokens[0] == tokens[2]
+    assert tokens[1] is None
+    assert tokens[3] != tokens[0]
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM vault").fetchone()[0] == 2
+    # One audit row per distinct value, not per row.
+    assert conn.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 2
+    conn.close()

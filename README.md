@@ -21,7 +21,7 @@ graph LR
     E --> F["SHAP TreeExplainer<br/>top-3 drivers per alert"]
 ```
 
-1. **Privacy gateway** (`privacy/`). Join keys (customer, counterparty, transaction IDs) become one-way HMAC-SHA256 digests with a separate key per domain. IBANs become random UUID tokens; the plaintext is Fernet-encrypted in a SQLite vault with an audit log, so it can be recovered under legitimate authority (for example a SAR filing).
+1. **Privacy gateway** (`privacy/`). Join keys (customer, counterparty, transaction IDs) become one-way HMAC-SHA256 digests with a separate key per domain. IBANs become random UUID tokens, one per value and domain; the plaintext is Fernet-encrypted in a SQLite vault with an audit log, each column is tokenised in a single transaction, so it can be recovered under legitimate authority (for example a SAR filing).
 2. **Synthesis** (`synthesis/generate.py`). Identifier columns are dropped before CTGAN is fitted, so the generator never sees them. Conditional sampling keeps the suspicious-label rate equal to the real rate.
 3. **Validation** (`synthesis/validate.py`). KS tests for numeric columns, chi² tests for categorical columns, and TSTR/TRTS AUC as a utility check.
 4. **Detection** (`detection/`). A GradientBoosting model with rule-style features (round amounts, near-10k structuring band, high-risk country, sender velocity) is trained on synthetic data and evaluated on a real hold-out. SHAP gives the top three drivers for each alert.
@@ -56,7 +56,7 @@ The synthetic-trained model keeps about 87% of the ceiling AUC. The 0.125 gap is
 
 Read this honestly: the synthetic data is useful for training (TSTR passes), but its marginal distributions do not match the real data on amounts and four of five categorical columns. A TSTR/TRTS ratio above 1 here is driven by a low TRTS score, which suggests the synthetic distribution differs from the real one. The 0.85 threshold is this project's choice, not a regulatory number.
 
-**Tests**: 29 tests in `tests/` (privacy gateway, feature engineering, metrics, training, SHAP output, validation, report, data generator). They run on CPU in a few seconds and run in CI on every push.
+**Tests**: 31 tests in `tests/` (privacy gateway, feature engineering, metrics, training, SHAP output, validation, report, data generator). They run on CPU in under a minute and run in CI on every push.
 
 ## Quickstart
 
